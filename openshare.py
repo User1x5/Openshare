@@ -139,10 +139,7 @@ def send():
 
         client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-        with open(filename, "rb") as file:
-            data = file.read()
-
-        size = len(data)
+        size = os.path.getsize(filename)
 
         header = {"size": size, "filename": os.path.basename(filename), "type": "file"}
 
@@ -158,7 +155,9 @@ def send():
 
             if response.decode() == "OK":
                 print("Accepted, sending now.")
-                client.sendall(data)
+                with open(filename, "rb") as file:
+                    while chunk := file.read(1024):
+                        client.sendall(chunk)
                 print("Transfer sent!")
 
             else:
@@ -183,9 +182,7 @@ def send():
                         filepath = os.path.join(root, filename)
                         archive.write(filepath)
 
-            with open("opensharefoldy.zip", "rb") as folder:  # Get specifications
-                data = folder.read()
-                size = len(data)
+            size = os.path.getsize("opensharefoldy.zip")
 
             print("Fetching receiver")
 
@@ -206,9 +203,9 @@ def send():
 
                 if response.decode() == "OK":
                     print("Receiver accepted, sending.")
-                    client.sendall(
-                        data
-                    )  # Since it is on binary and its on bits its fine, and it also works because its just a zip file, so it should be fine. I think. I hope.
+                    with open("opensharefoldy.zip", "rb") as folder:
+                        while chunk := folder.read(1024):
+                            client.sendall(chunk)
 
                 else:
                     print("Receiver canceled transfer")
