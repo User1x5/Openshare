@@ -54,7 +54,7 @@ def receive():
 
     connection, address = server.accept()
 
-    print("Connected by:", address[0])
+    print("Connected to:", address[0])
 
     recvbytes = connection.recv(1024)
     recvstring = recvbytes.decode()
@@ -196,16 +196,20 @@ def send():
                 }  # i think this just removes the dir tree
                 jheader = json.dumps(header)
                 client.sendall(jheader.encode())
-
+                print("Waiting for OK...", end="\r")
                 response = client.recv(
                     3
                 )  # I never explained this, but i did 3 instead of 2 for good measure
 
                 if response.decode() == "OK":
                     print("Receiver accepted, sending.")
+                    print("...", end="\r")
+                    counter = 1
                     with open("opensharefoldy.zip", "rb") as folder:
                         while chunk := folder.read(1024):
                             client.sendall(chunk)
+                            print(f"Chunk #{counter}", end="\r")
+                            counter = counter + 1
 
                 else:
                     print("Receiver canceled transfer")
