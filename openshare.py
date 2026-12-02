@@ -3,6 +3,7 @@ import socket
 import json
 import os
 import sys
+import tempfile
 
 version = "0.1"
 name = "OpenShare"  # will change this to bakashare april fools
@@ -76,23 +77,34 @@ def receive():
         else:
             print("Invalid option Please input again")
 
-    received = b""
+    received = 0
+    temp_path = None
 
-    while len(received) < total:
-        chunk = connection.recv(1024)
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=".", prefix=f".{filename}.", delete=False
+        ) as file:
+            temp_path = file.name
 
-        if not chunk:
-            print("Transfer interrupted!")
-            connection.close()
-            server.close()
-            return
+            while received < total:
+                chunk = connection.recv(min(1024, total - received))
 
-        received += chunk
+                if not chunk:
+                    print("Transfer interrupted!")
+                    connection.close()
+                    server.close()
+                    return
+
+                file.write(chunk)
+                received += len(chunk)
+
+        os.replace(temp_path, filename)
+        temp_path = None
+    finally:
+        if temp_path is not None and os.path.exists(temp_path):
+            os.remove(temp_path)
 
     print("File successfully received")
-
-    with open(filename, "wb") as file:
-        file.write(received)
 
     if rheader["type"] == "zip":
         print("Folder transferred")
