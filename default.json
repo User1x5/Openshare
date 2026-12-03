@@ -1,0 +1,7 @@
+{
+    "tcp_port": 2763,
+    "fallback_port": 5000,
+    "download_folder": "Received",
+    "show_progress": false,
+    "debug": false
+}

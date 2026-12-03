@@ -6,18 +6,106 @@ import sys
 import tempfile
 import argparse
 import errno
+import requests
 
-version = "0.1"
+url = "https://raw.githubusercontent.com/User1x5/Openshare/main/default.json"
+
+version = "0.3"  ## I skipped a freaking version since i forgot to change this
 name = "OpenShare"  # will change this to bakashare april fools
 
-tcp_port = 2763
-DEBUG = False
+config = {}  # To shut pyright up, W copilot for agreeing with me
+
+if os.path.isfile("default.json"):
+    try:
+        with open("default.json", "r") as file:
+            config = json.load(file)
+
+    except json.JSONDecodeError:
+        print("The default.json is invalid!")
+        print("Would you like to replace it by the defaults from github?")
+        choice = input("Y/n: ")
+        if choice.lower() == "y":
+            print("Cloning from github...")
+            response = requests.get(url)
+            response.raise_for_status()
+            with open("default.json", "r+b") as file:
+                file.write(response.content)
+                config = json.load(file)
+
+            print("Done!")
+
+        else:  # Continue since im too lazy to do input validation
+            print("No")
+            print("Cannot continue since default.json is needed for the script. Bye!")
+            sys.exit()
+            print("no one will ever see this print.")  # easter egg
+
+else:
+    print("default.json Not found!")
+    print("Would you like to replace it by the defaults from github?")
+    choice = input("Y/n: ")
+    if choice.lower() == "y":
+        print("Cloning from github...")
+        response = requests.get(url)
+        response.raise_for_status()
+        with open("default.json", "r+b") as file:
+            file.write(response.content)
+            config = json.load(file)
+
+        print("Done!")
+
+
+required = ["tcp_port", "fallback_port"]
+print("Validating configuration...")
+if (
+    all(key in config for key in required)
+    and len(str(config["tcp_port"])) < 5
+    or len(str(config["fallback_port"]))
+):
+    print("Valid config, continue.")
+
+else:
+    print("Invalid config! Exception:")
+    if not config["tcp_port"] and not config["fallback_port"]:
+        print("Missing values: tcp_port and fallback_port")
+
+    elif not config["tcp_port"]:
+        print("Missing tcp_port")
+
+    elif not config["fallback_port"]:
+        print("Missing fallback_port")
+
+    elif len(str(config["tcp_port"])) > 4:
+        print("tcp_port Is more digits than 4")
+
+    elif len(str(config["fallback_port"])) > 4:
+        print("fallback_port Is more digits than 4")
+
+    # Did the 4 digit limit because i didnt really want
+    # For the whole script to start tumbling and also since
+    # i dont like 6 or 5 digit ports neither i like 6
+    tcp_port = 0000
+    sys.exit()
+
+print("Exporting configs.")
+
+tcp_port = config["tcp_port"]
+fallback = config["fallback_port"]
+DEBUG = config["debug"]
+fallbacktg = False
+
+if DEBUG:
+    print(
+        "Warning: debug is enabled! Disable if youre definetely not making a fork or not a dev or not a geek that wants to read everything"
+    )
 
 
 def debug(message):
     if DEBUG:
         print(f"[DEBUG] {message}", flush=True)
 
+
+# idk why did i skipped 6
 
 print(name, version)
 
@@ -29,6 +117,7 @@ def menu():
     [3] Settings
     [4] About
     [5] Exit
+    [7] Toggle fallback port
     """)
 
     choice = input("Select an option: ")
@@ -49,6 +138,23 @@ def menu():
 
     elif choice == "5":
         print("Goodbye!")
+
+    elif choice == "6":  # Secret developer option
+        print("!")
+        DEBUG = True
+
+    elif choice == "7":
+        fallbacktg = not fallbacktg
+        print("Fallback enabled" if fallbacktg else "Fallback disabled")
+        print("New port: ", fallback if fallbacktg else config["tcp_port"])
+        print(
+            "Tip: if connection refuses during a transfer make sure both ports are the same"
+        )
+        if fallbacktg:
+            tcp_port = fallback
+
+        else:
+            tcp_port = config["tcp_port"]
 
     else:
         print("Invalid option!")
@@ -161,44 +267,59 @@ def send(args):
             print("Send")
             client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             size = os.path.getsize(args.file)
-            type = "file" if os.path.isfile else "zip"
+            type = "file" if os.path.isfile else "folder"
             header = {
                 "size": size,
                 "filename": os.path.basename(args.file),
                 "type": type,
             }
             jheader = json.dumps(header)
+            fallbacktried = False
+            while True:
+                try:
+                    client.connect((args.ip, tcp_port))
+                    print("Connected, sending header...")
+                    client.sendall(jheader.encode())
+                    print("Waiting for transfer acceptance...")
+                    response = client.recv(2)
+                    if response.decode() == "OK":
+                        print("Transfer accepted, sending file now.")
+                        with open(args.file, "rb") as sfile:
+                            while chunk := sfile.read(1024):
+                                client.sendall(chunk)
 
-            try:
-                client.connect((args.ip, tcp_port))
-                print("Connected, sending header...")
-                client.sendall(jheader.encode())
-                print("Waiting for transfer acceptance...")
-                response = client.recv(2)
-                if response.decode() == "OK":
-                    print("Transfer accepted, sending file now.")
-                    with open(args.file, "rb") as sfile:
-                        while chunk := sfile.read(1024):
-                            client.sendall(chunk)
+                        print("Finished sending")
+                        client.close()
+                        break
 
-                    print("Finished sending")
+                    else:
+                        print("Transfer rejected :c")  # sad face for the win
 
-            except ConnectionRefusedError:
-                print("Host not on receiver or host unreachable!")
+                except ConnectionRefusedError:
+                    print("Host not on receiver or port was blocked!")
 
-            except OSError as error:
-                if error.errno == errno.EADDRINUSE:
-                    print("Address in use!")
-                    print(
-                        "If this happens consistently, please modify the tcp_port value on the script to a different port"
-                    )
+                    if fallbacktried == False:
+                        print("retrying with fallback..")
+                        tcp_port = fallback
 
-                else:
-                    print("Uh oh, i dont even know what happened")
-                    print("OSERROR: ", error)
-                    print(
-                        "Please open a github issue if this isnt documented on the socket docs."
-                    )
+                    else:
+                        print(
+                            "Unable to fix, already tried fallback. Please make sure the host is on receiver or a firewall isnt blocking the port 2763 or 5000"
+                        )
+
+                except OSError as error:
+                    if error.errno == errno.EADDRINUSE:
+                        print("Address in use!")
+                        print(
+                            "Please select option 7 in menu to fallback to another port, in case this doesnt work, change the default.json's fallback or tcp_port on both devices"
+                        )
+
+                    else:
+                        print("Uh oh, i dont even know what happened")
+                        print("OSERROR: ", error)
+                        print(
+                            "Please open a github issue if this isnt documented on the socket docs."
+                        )
 
     else:
         print("Which type of file to send?")
