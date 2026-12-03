@@ -4,12 +4,14 @@ import json
 import os
 import sys
 import tempfile
+import argparse
+import errno
 
 version = "0.1"
 name = "OpenShare"  # will change this to bakashare april fools
 
 tcp_port = 2763
-DEBUG = True
+DEBUG = False
 
 
 def debug(message):
@@ -33,7 +35,7 @@ def menu():
 
     if choice == "1":
         print("Send mode selected!")
-        send()
+        send(False)
 
     elif choice == "2":
         print("Receive mode selected!")
@@ -133,7 +135,7 @@ def receive():
         debug(f"Received all {received} bytes")
         print("File successfully received")
 
-        if rheader["type"] == "zip":
+        if rheader["type"] == "folder":
             print("Folder transferred")
             with zipfile.ZipFile(filename, "r", zipfile.ZIP_DEFLATED) as archive:
                 cachefilename = filename.split(".")[0]
@@ -153,115 +155,184 @@ def receive():
         server.close()
 
 
-def send():
-    print("Which type of file to send?")
-    print("1: File")
-    print("2: Folder")
-    sel = input("> ")
-
-    if sel == "1":
-        ipaddr = input("Receiver IP address: ")
-        filename = input("File to send: ")
-
-        if not os.path.isfile(filename):
-            print("File not found!")
-            return
-
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        size = os.path.getsize(filename)
-        header = {"size": size, "filename": os.path.basename(filename), "type": "file"}
-        jheader = json.dumps(header)
-
-        try:
-            debug(f"Connecting to {ipaddr}:{tcp_port}")
-            client.connect((ipaddr, tcp_port))
-            debug("Connected; sending file header")
-            client.sendall(jheader.encode())
-            debug(f"Header sent ({len(jheader.encode())} bytes); waiting for response")
-
-            response = client.recv(2)
-            debug(f"Received acceptance response: {response!r}")
-
-            if response == b"OK":
-                print("Accepted, sending now.")
-                sent = 0
-                with open(filename, "rb") as file:
-                    while chunk := file.read(1024):
-                        client.sendall(chunk)
-                        sent += len(chunk)
-                debug(f"Finished sending {sent}/{size} bytes")
-                print("Transfer sent!")
-            else:
-                debug("Receiver did not send OK")
-                print("Receiver rejected the transfer.")
-
-        except OSError as error:
-            debug(f"Sender error: {type(error).__name__}: {error}")
-            print("Connection error:", error)
-
-        finally:
-            debug("Closing sender socket")
-            client.close()
-
-    elif sel == "2":
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        ipaddr = input("Receiver IP: ")
-        foldy = input("Folder to send: ")
-
-        if not os.path.isdir(foldy):
-            print("Folder not found!")
-            client.close()
-            return
-
-        with zipfile.ZipFile(
-            "opensharefoldy.zip", "w", zipfile.ZIP_DEFLATED
-        ) as archive:
-            for root, dirs, files in os.walk(foldy):
-                for filename in files:
-                    filepath = os.path.join(root, filename)
-                    archive.write(filepath)
-
-        size = os.path.getsize("opensharefoldy.zip")
-        print("Fetching receiver")
-
-        try:
-            debug(f"Connecting to {ipaddr}:{tcp_port}")
-            client.connect((ipaddr, tcp_port))
-            debug("Connected; sending folder header")
-
+def send(args):
+    if args:
+        if os.path.isfile(args.file) or os.path.isdir(args.file):
+            print("Send")
+            client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            size = os.path.getsize(args.file)
+            type = "file" if os.path.isfile else "zip"
             header = {
-                "filename": os.path.basename(foldy),
                 "size": size,
-                "type": "zip",
+                "filename": os.path.basename(args.file),
+                "type": type,
             }
             jheader = json.dumps(header)
-            client.sendall(jheader.encode())
-            debug(f"Folder header sent ({len(jheader.encode())} bytes); waiting for response")
 
-            print("Waiting for OK...")
-            response = client.recv(2)
-            debug(f"Received acceptance response: {response!r}")
+            try:
+                client.connect((args.ip, tcp_port))
+                print("Connected, sending header...")
+                client.sendall(jheader.encode())
+                print("Waiting for transfer acceptance...")
+                response = client.recv(2)
+                if response.decode() == "OK":
+                    print("Transfer accepted, sending file now.")
+                    with open(args.file, "rb") as sfile:
+                        while chunk := sfile.read(1024):
+                            client.sendall(chunk)
 
-            if response == b"OK":
-                print("Receiver accepted, sending.")
-                sent = 0
-                with open("opensharefoldy.zip", "rb") as folder:
-                    while chunk := folder.read(1024):
-                        client.sendall(chunk)
-                        sent += len(chunk)
-                debug(f"Finished sending {sent}/{size} bytes")
-                print("Folder transfer sent!")
-            else:
-                debug("Receiver did not send OK")
-                print("Receiver canceled transfer")
+                    print("Finished sending")
 
-        except OSError as error:
-            debug(f"Folder sender error: {type(error).__name__}: {error}")
-            print("Something went wrong! Error: ", error)
+            except ConnectionRefusedError:
+                print("Host not on receiver or host unreachable!")
 
-        finally:
-            debug("Closing folder sender socket")
-            client.close()
+            except OSError as error:
+                if error.errno == errno.EADDRINUSE:
+                    print("Address in use!")
+                    print(
+                        "If this happens consistently, please modify the tcp_port value on the script to a different port"
+                    )
+
+                else:
+                    print("Uh oh, i dont even know what happened")
+                    print("OSERROR: ", error)
+                    print(
+                        "Please open a github issue if this isnt documented on the socket docs."
+                    )
+
+    else:
+        print("Which type of file to send?")
+        print("1: File")
+        print("2: Folder")
+        sel = input("> ")
+
+        if sel == "1":
+            ipaddr = input("Receiver IP address: ")
+            filename = input("File to send: ")
+
+            if not os.path.isfile(filename):
+                print("File not found!")
+                return
+
+            client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            size = os.path.getsize(filename)
+            header = {
+                "size": size,
+                "filename": os.path.basename(filename),
+                "type": "file",
+            }
+            jheader = json.dumps(header)
+
+            try:
+                debug(f"Connecting to {ipaddr}:{tcp_port}")
+                client.connect((ipaddr, tcp_port))
+                debug("Connected; sending file header")
+                client.sendall(jheader.encode())
+                debug(
+                    f"Header sent ({len(jheader.encode())} bytes); waiting for response"
+                )
+
+                response = client.recv(2)
+                debug(f"Received acceptance response: {response!r}")
+
+                if response == b"OK":
+                    print("Accepted, sending now.")
+                    sent = 0
+                    with open(filename, "rb") as file:
+                        while chunk := file.read(1024):
+                            client.sendall(chunk)
+                            sent += len(chunk)
+                    debug(f"Finished sending {sent}/{size} bytes")
+                    print("Transfer sent!")
+                else:
+                    debug("Receiver did not send OK")
+                    print("Receiver rejected the transfer.")
+
+            except OSError as error:
+                debug(f"Sender error: {error}")
+                print("Connection error:", error)
+
+            finally:
+                debug("Closing sender socket")
+                client.close()
+
+        elif sel == "2":
+            client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            ipaddr = input("Receiver IP: ")
+            foldy = input("Folder to send: ")
+
+            if not os.path.isdir(foldy):
+                print("Folder not found!")
+                client.close()
+                return
+
+            with zipfile.ZipFile(
+                "opensharefoldy.zip", "w", zipfile.ZIP_DEFLATED
+            ) as archive:
+                for root, dirs, files in os.walk(foldy):
+                    for filename in files:
+                        filepath = os.path.join(root, filename)
+                        archive.write(filepath)
+
+            size = os.path.getsize("opensharefoldy.zip")
+            print("Fetching receiver")
+
+            try:
+                debug(f"Connecting to {ipaddr}:{tcp_port}")
+                client.connect((ipaddr, tcp_port))
+                debug("Connected; sending folder header")
+
+                header = {
+                    "filename": os.path.basename(foldy),
+                    "size": size,
+                    "type": "folder",
+                }
+                jheader = json.dumps(header)
+                client.sendall(jheader.encode())
+                debug(
+                    f"Folder header sent ({len(jheader.encode())} bytes); waiting for response"
+                )
+
+                print("Waiting for OK...")
+                response = client.recv(2)
+                debug(f"Received acceptance response: {response!r}")
+
+                if response == b"OK":
+                    print("Receiver accepted, sending.")
+                    sent = 0
+                    with open("opensharefoldy.zip", "rb") as folder:
+                        while chunk := folder.read(1024):
+                            client.sendall(chunk)
+                            sent += len(chunk)
+                    debug(f"Finished sending {sent}/{size} bytes")
+                    print("Folder transfer sent!")
+                else:
+                    debug("Receiver did not send OK")
+                    print("Receiver canceled transfer")
+
+            except OSError as error:
+                debug(f"Folder sender error: {error}")
+                print("Something went wrong! Error: ", error)
+
+            finally:
+                debug("Closing folder sender socket")
+                client.close()
 
 
-menu()
+parser = argparse.ArgumentParser()
+parser.add_argument("-f", "--file")
+parser.add_argument("-i", "--ip")
+
+args = parser.parse_args()
+
+if args.file or args.ip:
+    if args.file and args.ip:
+        print("-- Argument mode")
+        send(True)
+
+    else:
+        print("Missing argument: ", "-f / --file" if not args.file else "-i / --ip")
+        sys.exit()
+
+else:
+    menu()
