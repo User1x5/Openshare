@@ -28,8 +28,10 @@ if os.path.isfile("default.json"):
             print("Cloning from github...")
             response = requests.get(url)
             response.raise_for_status()
-            with open("default.json", "r+b") as file:
+            with open("default.json", "wb") as file:
                 file.write(response.content)
+
+            with open("default.json", "r") as file:
                 config = json.load(file)
 
             print("Done!")
@@ -111,6 +113,9 @@ print(name, version)
 
 
 def menu():
+    global tcp_port
+    global fallbacktg
+    global DEBUG
     print("""
     [1] Send something
     [2] Receive something
@@ -124,7 +129,7 @@ def menu():
 
     if choice == "1":
         print("Send mode selected!")
-        send(False)
+        send(None)
 
     elif choice == "2":
         print("Receive mode selected!")
@@ -148,7 +153,7 @@ def menu():
         print("Fallback enabled" if fallbacktg else "Fallback disabled")
         print("New port: ", fallback if fallbacktg else config["tcp_port"])
         print(
-            "Tip: if connection refuses during a transfer make sure both ports are the same"
+            "Tip: if connection refuses during a transfer make sure both ports are the same on each device"
         )
         if fallbacktg:
             tcp_port = fallback
@@ -262,12 +267,13 @@ def receive():
 
 
 def send(args):
-    if args:
+    global tcp_port
+    if args:  # I HATE IT THAT I MiGHT HAVE TO TRANSFER EVERYTHING FROM ERROR HANDLING TO FALLBACK TO THE ACTUAL SEND NNNNANANAJNSJANJANAJNAJANJANJANJANJANAJNAJANJANAKNAKNANJKANJAKNAJKANAKNAKNAKJNJKANAKJANKANAKJNAKANAKNJANAKJ
         if os.path.isfile(args.file) or os.path.isdir(args.file):
             print("Send")
             client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             size = os.path.getsize(args.file)
-            type = "file" if os.path.isfile else "folder"
+            type = "file" if os.path.isfile(args.file) else "folder"
             header = {
                 "size": size,
                 "filename": os.path.basename(args.file),
@@ -277,7 +283,7 @@ def send(args):
             fallbacktried = False
             while True:
                 try:
-                    client.connect((args.ip, tcp_port))
+                    client.connect((args.ip, tcp_port))  # pyright: ignore
                     print("Connected, sending header...")
                     client.sendall(jheader.encode())
                     print("Waiting for transfer acceptance...")
@@ -293,18 +299,24 @@ def send(args):
                         break
 
                     else:
-                        print("Transfer rejected :c")  # sad face for the win
+                        print("Transfer rejected :c")
+                        client.close()
+                        break
 
                 except ConnectionRefusedError:
+                    client.close()
                     print("Host not on receiver or port was blocked!")
 
                     if fallbacktried == False:
                         print("retrying with fallback..")
                         tcp_port = fallback
-
+                        fallbacktried = True
                     else:
                         print(
-                            "Unable to fix, already tried fallback. Please make sure the host is on receiver or a firewall isnt blocking the port 2763 or 5000"
+                            "Unable to fix, already tried fallback. Please make sure the host is on receiver or a firewall isnt blocking the port ",
+                            config["tcp_port"],
+                            " or ",
+                            config["fallback_port"],
                         )
 
                 except OSError as error:
@@ -345,8 +357,8 @@ def send(args):
             jheader = json.dumps(header)
 
             try:
-                debug(f"Connecting to {ipaddr}:{tcp_port}")
-                client.connect((ipaddr, tcp_port))
+                debug(f"Connecting to {ipaddr}:{tcp_port}")  # pyright: ignore
+                client.connect((ipaddr, tcp_port))  # pyright: ignore
                 debug("Connected; sending file header")
                 client.sendall(jheader.encode())
                 debug(
@@ -449,7 +461,7 @@ args = parser.parse_args()
 if args.file or args.ip:
     if args.file and args.ip:
         print("-- Argument mode")
-        send(True)
+        send(args)
 
     else:
         print("Missing argument: ", "-f / --file" if not args.file else "-i / --ip")
