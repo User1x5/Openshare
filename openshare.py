@@ -313,6 +313,7 @@ def send(args):
                         print("retrying with fallback..")
                         tcp_port = fallback
                         fallbacktried = True
+                        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     else:
                         print(
                             "Unable to fix, already tried fallback. Please make sure the host is on receiver or a firewall isnt blocking the port ",
