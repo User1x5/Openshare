@@ -50,8 +50,10 @@ else:
         print("Cloning from github...")
         response = requests.get(url)
         response.raise_for_status()
-        with open("default.json", "r+b") as file:
+        with open("default.json", "wb") as file:
             file.write(response.content)
+
+        with open("default.json", "r") as file:
             config = json.load(file)
 
         print("Done!")
@@ -62,7 +64,7 @@ print("Validating configuration...")
 if (
     all(key in config for key in required)
     and len(str(config["tcp_port"])) < 5
-    or len(str(config["fallback_port"]))
+    and len(str(config["fallback_port"])) < 5
 ):
     print("Valid config, continue.")
 
@@ -269,7 +271,7 @@ def receive():
 def send(args):
     global tcp_port
     if args:  # I HATE IT THAT I MiGHT HAVE TO TRANSFER EVERYTHING FROM ERROR HANDLING TO FALLBACK TO THE ACTUAL SEND NNNNANANAJNSJANJANAJNAJANJANJANJANJANAJNAJANJANAKNAKNANJKANJAKNAJKANAKNAKNAKJNJKANAKJANKANAKJNAKANAKNJANAKJ
-        if os.path.isfile(args.file) or os.path.isdir(args.file):
+        if os.path.isfile(args.file):
             print("Send")
             client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             size = os.path.getsize(args.file)
@@ -318,6 +320,7 @@ def send(args):
                             " or ",
                             config["fallback_port"],
                         )
+                        break
 
                 except OSError as error:
                     if error.errno == errno.EADDRINUSE:
@@ -332,6 +335,11 @@ def send(args):
                         print(
                             "Please open a github issue if this isnt documented on the socket docs."
                         )
+
+        else:
+            print(
+                "Folders are unsupported for now. if you really need to share a folder please do it via the actual CLI"
+            )
 
     else:
         print("Which type of file to send?")
