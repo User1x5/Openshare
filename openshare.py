@@ -338,9 +338,54 @@ def send(args):
                         )
 
         else:
-            print(
-                "Folders are unsupported for now. if you really need to share a folder please do it via the actual CLI"
-            )
+            print("Folder")
+            client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            print("WIP: Error handling is not included")
+            with zipfile.ZipFile(
+                "opensharefoldy.zip", "w", zipfile.ZIP_DEFLATED
+            ) as archive:
+                for root, dirs, files in os.walk(args.file):
+                    for filename in files:
+                        filepath = os.path.join(root, filename)
+                        archive.write(filepath)
+
+            foldersize = os.path.getsize("opensharefoldy.zip")
+
+            realname = os.path.basename(args.file)
+
+            print("Attempting connection")
+            try:
+                client.connect((args.ip, tcp_port))
+                print("Connected, preparing...")
+                header = {"size": foldersize, "filename": realname, "type": "folder"}
+                jheader = json.dumps(header)
+                bheader = jheader.encode()
+                client.sendall(bheader)
+                print("Waiting for OK")
+                response = client.recv(2)
+                if response.decode() == "OK":
+                    print("Sending full file.")
+                    with open("opensharefoldy.zip", "rb") as sfile:
+                        while chunk := sfile.read(1024):
+                            client.sendall(chunk)
+
+                    print("Transfer succesful")
+
+                else:
+                    print("Transfer rejected :C")
+                    client.close()
+                    sys.exit()
+                    print(
+                        "01010100 01101000 01100101 01110010 01100101 01110011 00100000 01101110 01101111 00100000 01110011 01100101 01100011 01110010 01100101 01110100 00001010 01100010 01110101 01110100 00100000 01101001 00100000 01110111 01100001 01101110 01110100 01100101 01100100 00100000 01110100 01101111 00100000 01110100 01100101 01101100 01101100 00100000 01111001 01101111 01110101 00100000 01110100 01101000 01100001 01110100 00100000 01101001 01101101 00100000 01110100 01101001 01110010 01100101 01100100 00100000 01101111 01100110 00100000 01100110 01110010 01100101 01100001 01101011 01101001 01101110 01100111 00100000 01100110 01101001 01111000 01101001 01101110 01100111 00100000 01100010 01110101 01100111 01110011"
+                    )
+
+            except ConnectionRefusedError:
+                print("connectionrefusederror placeholder")
+                client.close()
+
+            except OSError:
+                print("placeholder")
+                client.close()
 
     else:
         print("Which type of file to send?")
@@ -477,4 +522,5 @@ if args.file or args.ip:
         sys.exit()
 
 else:
-    menu()
+    while True:
+        menu()
